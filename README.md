@@ -131,22 +131,22 @@ graph TD
 ## 📂 Repository Structure
 
 ```text
+.
 ├── .github/
 │   └── workflows/
 │       └── r-ci.yml           # GitHub Actions CI/CD Pipeline
-.
-├── .gitignore                 # Excludes raw MovieLens archives (~265 MB), .rds caches & IDE state
+├── .gitignore                 # Excludes raw MovieLens data & .rds caches
 ├── LICENSE                    # MIT License
 ├── MovieLens Project.Rproj    # RStudio Project configuration file
 ├── README.md                  # Project documentation & results overview
-├── demo1.png                  # Image Asset: RStudio Workspace & Model RMSE Progression
-├── demo2.png                  # Image Asset: Distribution of Movie Ratings in edx
-├── demo3.png                  # Image Asset: Distribution of Ratings per Movie (log10)
-├── demo4.png                  # Image Asset: Distribution of Ratings per User (log10)
-├── demo5.png                  # Image Asset: Average Movie Rating by Release Year
-├── movielens_project.R        # Complete R script: download, EDA, 6 models & final hold-out RMSE
+├── demo1.png                  # RStudio Workspace & Model RMSE Progression
+├── demo2.png                  # Distribution of Movie Ratings in edx
+├── demo3.png                  # Distribution of Ratings per Movie (log10)
+├── demo4.png                  # Distribution of Ratings per User (log10)
+├── demo5.png                  # Average Movie Rating by Release Year
+├── movielens_project.R        # End-to-end R script: EDA, 6 models & RMSE
 ├── movielens_report.Rmd       # R Markdown source for the capstone report
-└── movielens_report.pdf       # Knitted 8-page PDF capstone report with figures & tables
+└── movielens_report.pdf       # Knitted 8-page PDF capstone report
 ```
 
 *(Note: Raw GroupLens `.dat`/`.zip` files and local `.rds` caches are intentionally excluded via `.gitignore` to stay well within GitHub repository size limits; `movielens_project.R` downloads and reconstructs them automatically on first run.)*
