@@ -9,6 +9,7 @@
 ![Model](https://img.shields.io/badge/Model-Matrix--Factorization--(dim=30)-0466C8?style=flat)
 ![Dataset](https://img.shields.io/badge/Dataset-MovieLens_10M-ff69b4?style=flat)
 ![R Markdown](https://img.shields.io/badge/Report-R_Markdown_%2F_LaTeX-008080?style=flat&logo=latex&logoColor=white)
+[![R Capstone CI](https://github.com/HAMED-PAYANDA/movielens-recsys-r/actions/workflows/r-ci.yml/badge.svg)](https://github.com/HAMED-PAYANDA/movielens-recsys-r/actions/workflows/r-ci.yml)
 ![Final RMSE](https://img.shields.io/badge/Final_RMSE-0.799971-brightgreen?style=flat)
 ![Target Benchmark](https://img.shields.io/badge/Target-%3C_0.86490-success?style=flat)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
@@ -108,6 +109,7 @@ graph TD
 5. **Parallel Matrix Factorization (`LIBMF`):** Uses `recosystem` with 3-fold cross-validation (`dim = 30`, `costp_l2 = 0.05`, `costq_l2 = 0.1`, `lrate = 0.1`) to capture latent user-movie interaction patterns at scale.
 6. **Domain-Bounded Predictions:** Applies `[0.5, 5.0]` clamping to prevent out-of-range extrapolations from penalizing squared error.
 7. **Reproducible End-to-End Deliverables:** Includes a self-contained R script (`movielens_project.R`), R Markdown report source (`movielens_report.Rmd`), and publication-ready LaTeX-compiled PDF report (`movielens_report.pdf`).
+8. **Automated CI/CD:** Integrated GitHub Actions workflow (`r-ci.yml`) verifies all capstone deliverables, syntax-checks `movielens_project.R` and `movielens_report.Rmd`, and runs core unit tests on every push.
 
 ---
 
@@ -122,12 +124,16 @@ graph TD
 | **Recommendation Engine** | `recosystem` (C++ LIBMF Parallel SGD) | CRAN Latest |
 | **Reporting & Typesetting** | `rmarkdown`, `knitr`, `kableExtra`, LaTeX (`pdflatex`) | `kableExtra 1.4.1` |
 | **IDE & Version Control** | RStudio, Git / GitHub | — |
+| **DevOps & CI/CD** | GitHub Actions (`r-ci.yml`) | — |
 
 ---
 
 ## 📂 Repository Structure
 
 ```text
+├── .github/
+│   └── workflows/
+│       └── r-ci.yml           # GitHub Actions CI/CD Pipeline
 .
 ├── .gitignore                 # Excludes raw MovieLens archives (~265 MB), .rds caches & IDE state
 ├── LICENSE                    # MIT License
