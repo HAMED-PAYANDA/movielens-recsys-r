@@ -20,6 +20,32 @@ This project delivers an end-to-end movie recommendation system built in **R** u
 
 ---
 
+## 📸 Visual Proof & Demos
+
+Here is a look at the RStudio modeling environment and key Exploratory Data Analysis (EDA) visualizations that guided model design:
+
+### 1. RStudio Workspace, Model RMSE Progression & Git Deployment
+*Full RStudio workspace showing `movielens_project.R`, the Global Environment with all six model RMSE scores (`rmse_m1` through `rmse_m6`), and verified deployment to GitHub.*
+![RStudio Workspace & Modeling Results](demo1.png)
+
+### 2. Distribution of Movie Ratings in `edx`
+*Highlights the left-skewed rating distribution and clear preference for whole-star ratings (4.0 and 3.0 stars account for over 52% of all ratings).*
+![Distribution of Movie Ratings](demo2.png)
+
+### 3. Distribution of Ratings per Movie (Log10 Scale)
+*Demonstrates wide popularity variance across 10,677 films—from obscure titles with single-digit ratings to blockbusters with tens of thousands—justifying L2 regularization.*
+![Distribution of Ratings per Movie](demo3.png)
+
+### 4. Distribution of Ratings per User (Log10 Scale)
+*Illustrates heavy skew in user activity across 69,878 raters, motivating regularized user-bias terms and latent-factor modeling.*
+![Distribution of Ratings per User](demo4.png)
+
+### 5. Average Movie Rating by Release Year
+*Shows the temporal survivorship trend across 1915–2008 with a LOESS curve, where classic films from 1930–1970 average noticeably higher ratings than modern releases.*
+![Average Movie Rating by Release Year](demo5.png)
+
+----
+
 ## 📊 Model Performance & Results
 
 All six candidate models were trained and tuned strictly on the internal `train_set` / `test_set` split (`80% / 20%` of `edx`). Only the top-performing architecture was re-trained on the full `edx` dataset and evaluated once on `final_holdout_test`.
@@ -104,8 +130,14 @@ graph TD
 ```text
 .
 ├── .gitignore                 # Excludes raw MovieLens archives (~265 MB), .rds caches & IDE state
+├── LICENSE                    # MIT License
 ├── MovieLens Project.Rproj    # RStudio Project configuration file
 ├── README.md                  # Project documentation & results overview
+├── demo1.png                  # Image Asset: RStudio Workspace & Model RMSE Progression
+├── demo2.png                  # Image Asset: Distribution of Movie Ratings in edx
+├── demo3.png                  # Image Asset: Distribution of Ratings per Movie (log10)
+├── demo4.png                  # Image Asset: Distribution of Ratings per User (log10)
+├── demo5.png                  # Image Asset: Average Movie Rating by Release Year
 ├── movielens_project.R        # Complete R script: download, EDA, 6 models & final hold-out RMSE
 ├── movielens_report.Rmd       # R Markdown source for the capstone report
 └── movielens_report.pdf       # Knitted 8-page PDF capstone report with figures & tables
