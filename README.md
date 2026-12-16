@@ -153,4 +153,4 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 **Hamed Payanda**
 - **GitHub:** [@HAMED-PAYANDA](https://github.com/HAMED-PAYANDA)
-- Completed as the Capstone Project for the **HarvardX Data Science Professional Certificate (`PH125.9x`)**.
+- Completed as MovieLens Project for the **HarvardX Data Science Professional Certificate (`PH125.9x`)**.
