@@ -1,0 +1,320 @@
+---
+title: "MovieLens 10M Movie Recommendation System"
+subtitle: "HarvardX PH125.9x Data Science Capstone Project"
+author: "HAMED PAYANDA"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+    fig_caption: true
+    latex_engine: pdflatex
+geometry: margin=1in
+fontsize: 11pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  fig.width = 6.5,
+  fig.height = 3.8
+)
+
+library(tidyverse)
+library(caret)
+library(scales)
+library(knitr)
+library(kableExtra)
+library(recosystem)
+```
+
+```{r load-data-and-results, include=FALSE}
+# Load local cached datasets if available; otherwise generate from scratch
+if (file.exists("edx.rds") && file.exists("final_holdout_test.rds")) {
+  edx <- readRDS("edx.rds")
+  final_holdout_test <- readRDS("final_holdout_test.rds")
+} else {
+  options(timeout = 120)
+  dl <- "ml-10M100K.zip"
+  if (!file.exists(dl)) {
+    download.file("[https://files.grouplens.org/datasets/movielens/ml-10m.zip](https://files.grouplens.org/datasets/movielens/ml-10m.zip)", dl)
+  }
+  ratings_file <- "ml-10M100K/ratings.dat"
+  if (!file.exists(ratings_file)) unzip(dl, ratings_file)
+  movies_file <- "ml-10M100K/movies.dat"
+  if (!file.exists(movies_file)) unzip(dl, movies_file)
+
+  ratings <- as.data.frame(
+    str_split(read_lines(ratings_file), fixed("::"), simplify = TRUE),
+    stringsAsFactors = FALSE
+  )
+  colnames(ratings) <- c("userId", "movieId", "rating", "timestamp")
+  ratings <- ratings %>%
+    mutate(
+      userId    = as.integer(userId),
+      movieId   = as.integer(movieId),
+      rating    = as.numeric(rating),
+      timestamp = as.integer(timestamp)
+    )
+
+  movies <- as.data.frame(
+    str_split(read_lines(movies_file), fixed("::"), simplify = TRUE),
+    stringsAsFactors = FALSE
+  )
+  colnames(movies) <- c("movieId", "title", "genres")
+  movies <- movies %>% mutate(movieId = as.integer(movieId))
+
+  movielens <- left_join(ratings, movies, by = "movieId")
+  set.seed(1, sample.kind = "Rounding")
+  test_index <- createDataPartition(y = movielens$rating, times = 1, p = 0.1, list = FALSE)
+  edx <- movielens[-test_index, ]
+  temp <- movielens[test_index, ]
+
+  final_holdout_test <- temp %>%
+    semi_join(edx, by = "movieId") %>%
+    semi_join(edx, by = "userId")
+
+  removed <- anti_join(temp, final_holdout_test)
+  edx <- rbind(edx, removed)
+  rm(dl, ratings, movies, test_index, temp, movielens, removed)
+}
+
+# Load precomputed model results snapshot if present; otherwise run modeling pipeline
+if (file.exists("report_results.rds")) {
+  res <- readRDS("report_results.rds")
+  edx_summary   <- res$edx_summary
+  rmse_results  <- res$rmse_results
+  opts_tuned    <- res$opts_tuned
+  final_rmse    <- res$final_rmse
+  final_metrics <- res$final_metrics
+} else {
+  source("movielens_project.R")
+}
+
+# Compute compact EDA summaries once and keep memory footprint small
+rating_dist <- edx %>%
+  count(rating) %>%
+  mutate(pct = percent(n / sum(n), accuracy = 0.1))
+
+movie_counts <- edx %>% count(movieId)
+user_counts  <- edx %>% count(userId)
+
+year_summary <- edx %>%
+  mutate(release_year = as.integer(str_extract(title, "(?<=\\()\\d{4}(?=\\)\\s*$)"))) %>%
+  group_by(release_year) %>%
+  summarize(avg_rating = mean(rating), n = n(), .groups = "drop")
+
+genre_summary <- edx %>%
+  group_by(genres) %>%
+  summarize(avg_rating = mean(rating), n = n(), .groups = "drop") %>%
+  filter(n >= 50000) %>%
+  arrange(desc(avg_rating))
+```
+
+\newpage
+
+# Introduction and Executive Summary
+
+Recommendation systems are a cornerstone of modern digital platforms, helping users discover relevant items from massive catalogs. In this project, we design, train, and evaluate a movie rating prediction system using the **MovieLens 10M dataset**, curated by GroupLens Research. The complete dataset contains 10 million ratings applied to over 10,000 movies by nearly 70,000 users.
+
+## Project Objective
+
+The objective is to predict movie ratings on a 0.5-to-5.0 star scale and minimize **Root Mean Squared Error (RMSE)** on an unseen hold-out dataset (`final_holdout_test`), targeting an RMSE strictly below **0.86490**:
+
+$$\text{RMSE} = \sqrt{\frac{1}{N} \sum_{u,i} \left(\hat{y}_{u,i} - y_{u,i}\right)^2}$$
+
+where $y_{u,i}$ is the true rating given by user $u$ to movie $i$, $\hat{y}_{u,i}$ is the predicted rating, and $N$ is the total number of user-movie pairs evaluated.
+
+## Key Steps Performed
+
+1. **Data Preparation and Strict Isolation:** The MovieLens 10M dataset was split into a development dataset (`edx`, 9,000,055 rows, 90%) and a final hold-out test set (`final_holdout_test`, 999,999 rows, 10%). To prevent data leakage, `final_holdout_test` was strictly excluded from all exploration, feature engineering, model selection, and hyperparameter tuning.
+2. **Internal Validation Split:** The `edx` set was partitioned into an internal 80% training set (`train_set`, 7,200,089 rows) and a 20% validation set (`test_set`, 1,799,966 rows).
+3. **Exploratory Data Analysis (EDA):** Distributions of ratings, user activity, movie popularity, genre combinations, and movie release years were examined to identify predictive signals.
+4. **Iterative Modeling:** Six progressively more expressive models were evaluated on `test_set`, moving from a global mean baseline through regularized additive bias models (movie, user, genre, and release-year effects) to **Parallel Matrix Factorization** via Stochastic Gradient Descent (`recosystem`).
+5. **Final Evaluation:** The top-performing model—Matrix Factorization with 30 latent factors—was re-trained on the entire `edx` dataset and evaluated once on `final_holdout_test`, achieving a final hold-out RMSE of **`r sprintf("%.6f", final_rmse)`**.
+
+# Methods and Analysis
+
+## Data Cleaning and Structure
+
+The `edx` dataset contains six columns (`userId`, `movieId`, `rating`, `timestamp`, `title`, and `genres`) with **zero missing values** across all 9,000,055 observations. Movie release years were cleanly extracted from the `title` field using a regular expression (`(?<=\\()\\d{4}(?=\\)\\s*$)`), yielding valid years from `r min(year_summary$release_year)` to `r max(year_summary$release_year)` with zero parsing failures.
+
+```{r summary-table}
+summary_display <- tibble(
+  Metric = c(
+    "Total Ratings (edx)",
+    "Total Ratings (final_holdout_test)",
+    "Unique Users (edx)",
+    "Unique Movies (edx)",
+    "Unique Genre Combinations (edx)",
+    "Mean Rating (edx)",
+    "Standard Deviation of Ratings (edx)",
+    "Date Range of Ratings"
+  ),
+  Value = c(
+    comma(edx_summary$n_ratings),
+    comma(nrow(final_holdout_test)),
+    comma(edx_summary$n_users),
+    comma(edx_summary$n_movies),
+    comma(edx_summary$n_genre_combos),
+    sprintf("%.4f", edx_summary$mean_rating),
+    sprintf("%.4f", edx_summary$sd_rating),
+    paste(format(edx_summary$min_date, "%Y-%m-%d"), "to",
+          format(edx_summary$max_date, "%Y-%m-%d"))
+  )
+)
+
+kable(summary_display, booktabs = TRUE,
+      caption = "Overview of the MovieLens 10M Development and Hold-Out Datasets") %>%
+  kable_styling(latex_options = c("striped", "hold_position"))
+```
+
+## Exploratory Data Analysis and Insights
+
+### Rating Distribution
+
+Ratings span 0.5 to 5.0 in 0.5-star increments, with a mean of **`r sprintf("%.3f", edx_summary$mean_rating)`** and standard deviation of **`r sprintf("%.3f", edx_summary$sd_rating)`**. Whole-star ratings are substantially more common than half-star ratings (introduced later in MovieLens history), with **4.0** (28.8%) and **3.0** (23.6%) accounting for over half of all ratings. Ratings are left-skewed, indicating users tend to rate movies they expect to enjoy.
+
+```{r plot-rating-dist, fig.cap="Distribution of Movie Ratings in the edx Dataset"}
+rating_dist %>%
+  ggplot(aes(x = rating, y = n)) +
+  geom_col(fill = "steelblue", color = "white") +
+  scale_x_continuous(breaks = seq(0.5, 5.0, 0.5)) +
+  scale_y_continuous(labels = comma) +
+  labs(title = "Distribution of Movie Ratings in edx",
+       x = "Rating (Stars)", y = "Number of Ratings") +
+  theme_minimal()
+```
+
+### Sparsity: Ratings per Movie and per User
+
+The user-movie rating matrix is extremely sparse: out of $69{,}878 \times 10{,}677 \approx 746$ million possible pairs, only 1.21% are observed. Both movie popularity and user activity follow heavily skewed distributions spanning several orders of magnitude. While blockbuster films receive tens of thousands of ratings, niche films receive only a handful—making unregularized averages noisy and justifying L2 regularization.
+
+```{r plot-movie-counts, fig.cap="Distribution of Ratings per Movie (Log10 Scale)"}
+movie_counts %>%
+  ggplot(aes(x = n)) +
+  geom_histogram(bins = 30, fill = "steelblue", color = "white") +
+  scale_x_log10(labels = comma) +
+  labs(title = "Distribution of Ratings per Movie",
+       x = "Number of Ratings (log10 scale)", y = "Number of Movies") +
+  theme_minimal()
+```
+
+```{r plot-user-counts, fig.cap="Distribution of Ratings per User (Log10 Scale)"}
+user_counts %>%
+  ggplot(aes(x = n)) +
+  geom_histogram(bins = 30, fill = "darkorange", color = "white") +
+  scale_x_log10(labels = comma) +
+  labs(title = "Distribution of Ratings per User",
+       x = "Number of Ratings (log10 scale)", y = "Number of Users") +
+  theme_minimal()
+```
+
+### Temporal Signal: Movie Release Year
+
+Grouping ratings by movie release year reveals a pronounced pattern: classic films released between 1930 and 1970 achieve higher average ratings (roughly 3.8 to 4.0) than films from the 1990s and 2000s (roughly 3.4 to 3.5). This reflects survivorship bias—only enduring classics from earlier decades tend to be watched and rated decades later—and confirms that release year carries modest additional signal beyond simple movie counts.
+
+```{r plot-release-year, fig.cap="Average Movie Rating by Release Year with LOESS Trend"}
+year_summary %>%
+  ggplot(aes(x = release_year, y = avg_rating)) +
+  geom_point(alpha = 0.6, color = "steelblue") +
+  geom_smooth(method = "loess", se = FALSE, color = "firebrick") +
+  labs(title = "Average Movie Rating by Release Year",
+       x = "Release Year", y = "Average Rating") +
+  theme_minimal()
+```
+
+## Modeling Approach
+
+To avoid overfitting and guarantee honest evaluation, all model development and hyperparameter tuning took place exclusively on the internal split (`train_set` and `test_set`).
+
+### Models 1–3: Additive Baseline Models
+
+We began by establishing additive bias models:
+
+* **Model 1 (Global Mean):** $\hat{y}_{u,i} = \mu$, predicting the training average for every observation.
+* **Model 2 (Movie Effect):** $\hat{y}_{u,i} = \mu + b_i$, adding each movie's average deviation from $\mu$.
+* **Model 3 (Movie + User Effect):** $\hat{y}_{u,i} = \mu + b_i + b_u$, accounting for individual user rating leniency or harshness.
+
+### Models 4–5: Regularized Additive Effects and Feature Extensions
+
+Because small sample sizes produce extreme bias estimates, **Model 4** introduces an L2 penalty $\lambda$ tuned over a grid ($\lambda \in [3.0, 6.5]$):
+
+$$\hat{b}_i(\lambda) = \frac{1}{n_i + \lambda} \sum_{u=1}^{n_i} \left(y_{u,i} - \mu\right), \qquad \hat{b}_u(\lambda) = \frac{1}{n_u + \lambda} \sum_{i=1}^{n_u} \left(y_{u,i} - \mu - \hat{b}_i\right)$$
+
+**Model 5** extends regularization sequentially to include genre-combination effects ($b_g$) and extracted release-year effects ($b_y$), with predictions clamped to the valid $[0.5, 5.0]$ rating scale:
+
+$$\hat{y}_{u,i} = \text{clamp}_{[0.5, 5.0]}\left(\mu + \hat{b}_i + \hat{b}_u + \hat{b}_g + \hat{b}_y\right)$$
+
+### Model 6: Parallel Matrix Factorization (`recosystem`)
+
+Additive bias models assume every user reacts identically to a movie's popularity or genre, missing rich interaction patterns (for example, fans of sci-fi thrillers versus romantic comedies). **Matrix Factorization** addresses this by approximating the rating matrix $R \approx P Q^\top$, where $p_u \in \mathbb{R}^k$ and $q_i \in \mathbb{R}^k$ represent $k$-dimensional latent preference vectors for user $u$ and movie $i$.
+
+Using the `recosystem` R wrapper around the high-performance C++ **LIBMF** library, we minimize the L2-regularized squared error objective via Parallel Stochastic Gradient Descent (SGD):
+
+$$\min_{P, Q} \sum_{(u,i) \in \Omega} \left(y_{u,i} - p_u^\top q_i\right)^2 + \lambda_{P,2} \Vert{}p_u\Vert{}_2^2 + \lambda_{Q,2} \Vert{}q_i\Vert{}_2^2$$
+
+Hyperparameters were tuned via 3-fold cross-validation on `train_set`, selecting **\$k = `r opts_tuned$dim`** latent dimensions, learning rate $\eta = `r opts_tuned$lrate`$, and L2 penalties $\lambda_{P,2} = `r opts_tuned$costp_l2`$ and $\lambda_{Q,2} = `r opts_tuned$costq_l2`$. The model was trained for 20 SGD iterations with predictions clamped to $[0.5, 5.0]$.
+
+# Results
+
+## Internal Validation Model Comparison
+
+Table 2 summarizes the progression across all six models evaluated on the internal `test_set` (1,799,966 ratings).
+
+```{r internal-results-table}
+rmse_display <- rmse_results %>%
+  mutate(
+    RMSE = sprintf("%.6f", RMSE),
+    Improvement = c(
+      "--",
+      sprintf("-%.6f", rmse_results$RMSE[1] - rmse_results$RMSE[2]),
+      sprintf("-%.6f", rmse_results$RMSE[2] - rmse_results$RMSE[3]),
+      sprintf("-%.6f", rmse_results$RMSE[3] - rmse_results$RMSE[4]),
+      sprintf("-%.6f", rmse_results$RMSE[4] - rmse_results$RMSE[5]),
+      sprintf("-%.6f", rmse_results$RMSE[5] - rmse_results$RMSE[6])
+    )
+  )
+
+kable(rmse_display, booktabs = TRUE,
+      caption = "Model Performance Comparison on Internal Validation Set (test\\_set)") %>%
+  kable_styling(latex_options = c("striped", "hold_position"))
+```
+
+Key observations from model development:
+
+* Adding **movie effects** (`b_i`) and **user effects** (`b_u`) delivered the largest baseline reductions, lowering RMSE from `1.059904` to `0.865932`.
+* **Regularization** ($\lambda = 5.0$) improved generalization to `0.865242`, and incorporating regularized **genre** and **release-year** effects ($\lambda = 4.5$) with range clamping lowered internal RMSE to `0.864672`—already beating the project benchmark.
+* **Matrix Factorization** produced a breakthrough reduction of more than **0.061 RMSE points**, dropping validation RMSE to **`0.803368`** by capturing latent user-movie affinities that additive bias terms cannot represent.
+
+## Final Hold-Out Evaluation
+
+Following strict validation discipline, Matrix Factorization (Model 6) was selected as the final algorithm, re-trained on the complete 9,000,055-row `edx` dataset using the exact cross-validated hyperparameters (`dim = 30`, `costp_l2 = 0.05`, `costq_l2 = 0.1`, `lrate = 0.1`, `niter = 20`), and evaluated **once** on `final_holdout_test`.
+
+```{r final-metrics-table}
+kable(final_metrics, booktabs = TRUE,
+      caption = "Final Model Performance on the Unseen Hold-Out Test Set") %>%
+  kable_styling(latex_options = c("striped", "hold_position"))
+```
+
+The final hold-out RMSE of **`r sprintf("%.6f", final_rmse)`** outperforms the `0.86490` full-credit benchmark by **`r sprintf("%.6f", 0.86490 - final_rmse)`** points (a 7.5% error reduction beyond the target). Training on the full `edx` set (an additional 1.8 million ratings compared to `train_set`) further improved generalization from `0.803368` down to **`r sprintf("%.6f", final_rmse)`**. In practical terms, the Mean Absolute Error (MAE) is `0.620990` stars, with **49.7%** of predictions falling within $\pm 0.5$ stars and **80.5%** falling within $\pm 1.0$ star of the true user rating.
+
+# Conclusion
+
+## Summary
+
+We built an end-to-end movie recommendation system on the MovieLens 10M dataset using R. Guided by exploratory insights into rating skewness, matrix sparsity, and temporal trends, we progressed systematically from simple bias baselines through regularized multi-feature models to Parallel Matrix Factorization (`recosystem`). Evaluating our final model once on the unseen `final_holdout_test` set yielded an RMSE of **`r sprintf("%.6f", final_rmse)`**, comfortably exceeding the `< 0.86490` objective.
+
+## Limitations
+
+* **Cold-Start Problem:** Pure collaborative filtering relies on historical rating interactions and cannot directly predict ratings for brand-new users or newly released movies absent from the training matrix.
+* **Static Preferences:** The final factorization model treats user tastes and movie perception as time-invariant, ignoring temporal drift in user preferences over the 14-year span of the dataset.
+* **Unmodeled Metadata:** Side information such as parsed individual genres, user rating frequency, and timestamp dynamics were not directly embedded inside the latent factor model.
+
+## Future Work
+
+Future improvements could combine Matrix Factorization with content-based metadata (such as Factorization Machines or neural collaborative filtering) to mitigate the cold-start problem, incorporate time-dependent bias terms (`timeSVD++`) to model preference drift, and ensemble predictions from Matrix Factorization, regularized linear models, and gradient-boosted trees to push RMSE even lower.
